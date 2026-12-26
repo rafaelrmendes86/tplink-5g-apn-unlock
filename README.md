@@ -194,13 +194,22 @@ That's the whole trick: **admin SSH → CLI → `sh` → root**. No signature by
 soldering — it's your device and your admin password, and the CLI simply still has the
 `doFshell` escape compiled in.
 
-> **This escape is removed on the hardened builds.** The community reports that on
-> **NX510v 1.3.0** (and, by generation, expect the same on **NX511v 1.30.0**) the CLI no
-> longer escapes to `/bin/sh`, the debug/factory commands are stripped, and the patched
-> Dropbear refuses shell/exec channels (port-forwarding only). So get your shell — and
-> stage any persistence — while you're on a pre-hardening build, and **don't flash a newer
-> one** if you want to keep this access (downgrade is version-check blocked and there is no
-> documented recovery mode).
+> **The CLI `sh` escape is removed on the hardened builds** (`# INCLUDE_CLI_CMD_SH_SSH is
+> not set`): the debug/factory commands are stripped and the patched Dropbear refuses
+> shell/exec channels (port-forwarding only). But — confirmed by decrypting and unpacking a
+> **1.32.0** image (Build 260904; see *Encrypted firmware*, below) — the hardening is
+> **configuration, not amputation**: `busybox`, `/bin/sh`, `/bin/ash`, `dropbear` and
+> `telnetd` are all still shipped, and `admin` is still **UID 0 with `/bin/sh`** in
+> `passwd.bak`. What actually changed on the hardened build is that Dropbear/SSH is no longer
+> started at boot (it is enabled on demand through the ACS config — the same mechanism as
+> *Getting in*), `telnetd &` is commented out of `rcS`, and the UART console is muteable via
+> the `console_tx_control` / `console_rx_control` U-Boot env (`init_console.sh`). So recovery
+> on a hardened build is the **same** path as *Getting in*: enable SSH over TR-069, log in as
+> `admin`. And flashing a newer build is **not** a dead end — a **signed older image can be
+> pushed back via the TR-069 `Download` RPC** (the updater checks the signature, not a
+> monotonic version), which is how a 1.32.0 unit was downgraded to a shell-capable 1.26.0
+> here. Still: stage persistence while you can, because every one of these round-trips resets
+> config (SSH off, SIM re-locked) and costs a recovery.
 
 ## Steps
 
@@ -280,7 +289,20 @@ The patch lives in tmpfs, so it's gone after a reboot. Options:
   (bootloader-held) key. This does **not** block anything here: extract `mobile` from a
   **running** device instead (`tftp -p -l /usr/sbin/mobile -r mobile <PC> 69xx`) and run
   the tools on that. Only confirmed-usable on the firmware you can actually get a root
-  shell on; a blind flash to an encrypted build risks losing that shell with no downgrade.
+  shell on; a blind flash to an encrypted build risks losing that shell (recover with a
+  signed-older-image `Download` RPC — see *Getting a shell*).
+  - **You can still read a *decrypted* copy — let the device do the decryption.** The updater
+    on the *running* firmware decrypts the OTA `.bin` and writes a **plaintext** image (UBI +
+    squashfs) to the **inactive** A/B slot before switching the boot pointer to it. So:
+    trigger the official update, but keep a tiny detached loop holding the boot pointer on
+    your current slot (`fw_setenv tp_boot_idx <current>` the moment it flips to the other
+    slot), let the flash finish, then **read the inactive slot back** — `ubiattach` the
+    inactive `rootfs_N` mtd, `dd` its `ubi_rootfs` volume, `unsquashfs` it. The device reboots
+    into your known-good slot and you keep a full decrypted rootfs of the *new* build, with
+    **no key and no signature bypass**. This is how the 1.32.0 rootfs referenced above was
+    obtained. (The download URL itself isn't recoverable from a packet capture — the box
+    resolves it over DNS-over-HTTPS to `8.8.8.8` and fetches over HTTPS — but the encrypted
+    `.bin` lands in `/var/tmp` on the device anyway, and the decrypted result in the slot.)
 - The same functions (`GetInitialAttachApn` / `SetInitialAttachApn` /
   `SyncInitialAttachProfileToModem`) are also present in **NX510v 1.2.0**. Always run the
   dry-run on your own binary first.
