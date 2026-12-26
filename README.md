@@ -116,9 +116,11 @@ NX511v**; credit for the approach goes to them.
    ACS username/password, set the TR-069 interface to **LAN**, and disable connection-
    request auth. **Screenshot the original values first** so you can restore them.
 
-   > **If the CWMP page is hidden** (seen on downgraded / newer builds) and you're on a phone
-   > with no dev console, do it as a one-tap **bookmarklet** in the already-logged-in web
-   > session:
+   > On a **PC browser** this is simple: log in, open the hidden CWMP page
+   > (`$.loadMain("/cwmp.htm")` in the console) or just apply it with `$.dm.set(...)`, and
+   > point the ACS at your server with the interface set to **LAN**. The one-tap
+   > **bookmarklet** below is only a workaround for a **phone** (no dev console there, and the
+   > hidden page renders blank) — run it in the already-logged-in web session:
    > `javascript:(function(){$.dm.set({oid:"DEV2_MANAGEMENT_SERVER",data:{enableCWMP:1,periodicInformEnable:1,periodicInformInterval:30,URL:"http://<your-LAN-ip>:7547",username:"",password:"",X_TP_DMMAP_DataModel:1,X_TP_BoundIfName:"LAN"},callback:{success:function(){alert("ok")}}});})()`
    > — **`X_TP_BoundIfName:"LAN"` is the one that bites you**: with the default **WAN** the box
    > looks for the ACS over the cellular WAN and never reaches a LAN ACS, so it never informs.
@@ -147,12 +149,16 @@ NX511v**; credit for the approach goes to them.
    and tear down GenieACS — otherwise the ISP's ACS may reach the box again (or reset the
    password you set). Right to repair: your device, your SIM, your data plan.
 
-   > **Where the OTA comes from:** the ISP ACS URL is baked into the firmware's (encrypted)
-   > default config, so a **config reset reverts to it** and the box can be OTA-upgraded
-   > again. Observed: an SFR OTA jumped **1.26.0 → 1.32.0**, a hardened build with no shell
-   > and the SIM/APN re-locked. If you get OTA'd, push a **downgrade** from GenieACS (firmware
-   > *Download* RPC pointed at a 1.26.0 `.bin`) and redo this — these builds have no
-   > anti-rollback.
+   > **The ISP OTA, and getting back:** the ACS URL is baked into the firmware's (encrypted)
+   > default config, so a **factory/config reset reverts to it** and the box can be
+   > OTA-upgraded again. Observed: an SFR OTA jumped **1.26.0 → 1.32.0**, a *hardened* build
+   > that **removes the shell / superadmin and re-locks the SIM/APN** — it kills both the
+   > shell and the 5G unlock this guide relies on. Getting back down: the UI/ACS *upgrade*
+   > path enforces an RSA + version check (`lteCheckFw` in `libcmm`) that refuses a
+   > downgrade, **but the bootloader has no anti-rollback** — it verifies images with
+   > crc32 + sha1 only, no signature — so you flash an earlier stock `.bin` **directly to a
+   > slot** (the dual-slot `ubiformat` flow this repo uses, or U-Boot TFTP) and boot it. Then
+   > redo the TR-069 setup, since the reset wiped it.
 
 ## Getting a shell
 
@@ -246,9 +252,14 @@ The patch lives in tmpfs, so it's gone after a reboot. Options:
 - **Automatic (at home):** a watchdog on an always-on box on the LAN that SSHes in and
   re-applies whenever it detects the stock daemon running. See `deploy.md`.
 
-There is **no on-device boot hook** (rootfs & `/etc` are read-only, no cron, no
-`rc.local`), so fully-unattended on-device persistence isn't possible without signed
-firmware.
+- **Fully persistent (modified firmware):** rebuild the stock rootfs with the unlock wired
+  into `/etc/init.d/rcS` and `ubiformat` it onto the **inactive slot**, keeping the other
+  slot as a fallback. The bootloader checks integrity only (crc32 + sha1, no signature), so
+  an **unsigned, modified image boots** — no secure boot on this unit. This survives reboots
+  with **no external watchdog**: the box unlocks its own 5G at every boot, and the same hook
+  can hold the OTA guard (drop CWMP/TR-069 to non-LAN) and keep SSH up. This is what now
+  works here. Stock has **no usable boot hook** on its own — `rcS_hook` is unreliable and
+  `/etc` is read-only — which is exactly why the hook must be baked into the image.
 
 ## Notes & limits
 
