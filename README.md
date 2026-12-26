@@ -115,17 +115,44 @@ NX511v**; credit for the approach goes to them.
    enable CWMP + periodic Inform, set **ACS URL = `http://<your-LAN-ip>:7547`**, clear the
    ACS username/password, set the TR-069 interface to **LAN**, and disable connection-
    request auth. **Screenshot the original values first** so you can restore them.
+
+   > **If the CWMP page is hidden** (seen on downgraded / newer builds) and you're on a phone
+   > with no dev console, do it as a one-tap **bookmarklet** in the already-logged-in web
+   > session:
+   > `javascript:(function(){$.dm.set({oid:"DEV2_MANAGEMENT_SERVER",data:{enableCWMP:1,periodicInformEnable:1,periodicInformInterval:30,URL:"http://<your-LAN-ip>:7547",username:"",password:"",X_TP_DMMAP_DataModel:1,X_TP_BoundIfName:"LAN"},callback:{success:function(){alert("ok")}}});})()`
+   > — **`X_TP_BoundIfName:"LAN"` is the one that bites you**: with the default **WAN** the box
+   > looks for the ACS over the cellular WAN and never reaches a LAN ACS, so it never informs.
+   > (`DEV2_MANAGEMENT_SERVER` is the model OID; `X_TP_DMMAP_DataModel:1` = TR-098.)
 3. The device shows up in GenieACS → **Devices** (online). Refresh
    `InternetGatewayDevice.User.1` / `User.2`; the user named **`admin` is the super-admin**.
    **Set its `Password`** (≥6 chars, ≥2 character classes) and commit the
    `setParameterValues`.
    > On this SFR build most `setParameterValues` are refused (`cwmp.9001 Request denied`),
    > but writing the **User password** goes through — that's the one you need.
+
+   > **GenieACS gotcha — queued tasks never delivered?** Check `/faults` first. A stock
+   > `inform` preset that declares `Device.ManagementServer.ConnectionRequest*` (the TR-181
+   > root) faults with `9003 Invalid arguments` on a TR-098 device and **aborts the whole
+   > inform session** (`cwmp.9003` on the `inform` channel) — so nothing in the queue ever
+   > runs. Keep only the `InternetGatewayDevice.ManagementServer.*` declarations and delete
+   > the `<device>:inform` fault; a fault on the `inform` channel blocks everything.
 4. You now have a known `admin` password. It works for **SSH** (below) **and** for the
    hidden **`/superadmin`** web page (band/cell lock, etc.).
+
+   > **SSH disabled (port 22 closed)?** Common after a factory reset or a downgrade. Enable it
+   > over the same ACS: set `InternetGatewayDevice.X_TP_AppCfg.SSHCfg.LocalEnabled = true`
+   > (`xsd:boolean`). Telnet is `...X_TP_AppCfg.TelnetCfg.TelnetLocalEnabled`. These go through
+   > even on builds that refuse most other `setParameterValues`.
 5. **Clean up** when done: restore the saved CWMP settings or just disable CWMP + Inform,
    and tear down GenieACS — otherwise the ISP's ACS may reach the box again (or reset the
    password you set). Right to repair: your device, your SIM, your data plan.
+
+   > **Where the OTA comes from:** the ISP ACS URL is baked into the firmware's (encrypted)
+   > default config, so a **config reset reverts to it** and the box can be OTA-upgraded
+   > again. Observed: an SFR OTA jumped **1.26.0 → 1.32.0**, a hardened build with no shell
+   > and the SIM/APN re-locked. If you get OTA'd, push a **downgrade** from GenieACS (firmware
+   > *Download* RPC pointed at a 1.26.0 `.bin`) and redo this — these builds have no
+   > anti-rollback.
 
 ## Getting a shell
 
